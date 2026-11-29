@@ -1,0 +1,96 @@
+@import "tailwindcss";
+
+:root {
+  color-scheme: light;
+
+  --background: #F8F8F5;
+  --foreground: #172B2A;
+
+  --surface: #ffffff;
+  --surface-muted: #F0F2EF;
+
+  --border: #E5E8E2;
+
+  --muted: #697386;
+  --muted-foreground: #8992a3;
+
+  --primary: #155E63;
+  --primary-hover: #124E52;
+  --primary-soft: #E8F2F0;
+
+  --solar-accent: #D99A35;
+  --solar-accent-foreground: #352817;
+  --solar-accent-soft: #FBF3E5;
+
+  --success: #16865a;
+  --success-soft: #eaf7f0;
+
+  --warning: #a96812;
+  --warning-soft: #fff5e5;
+
+  --danger: #c43f4b;
+  --danger-soft: #fff0f0;
+
+  --sidebar-width: 256px;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+
+  --color-surface: var(--surface);
+  --color-surface-muted: var(--surface-muted);
+
+  --color-border: var(--border);
+
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+
+  --color-primary: var(--primary);
+  --color-primary-hover: var(--primary-hover);
+  --color-primary-soft: var(--primary-soft);
+
+  --color-solar-accent: var(--solar-accent);
+  --color-solar-accent-foreground: var(--solar-accent-foreground);
+  --color-solar-accent-soft: var(--solar-accent-soft);
+
+  --color-success: var(--success);
+  --color-success-soft: var(--success-soft);
+
+  --color-warning: var(--warning);
+  --color-warning-soft: var(--warning-soft);
+
+  --color-danger: var(--danger);
+  --color-danger-soft: var(--danger-soft);
+
+  --font-sans: var(--font-geist-sans);
+  --font-mono: var(--font-geist-mono);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  min-height: 100%;
+}
+
+body {
+  min-height: 100%;
+  margin: 0;
+  background: var(--background);
+  color: var(--foreground);
+  font-family: var(--font-geist-sans), Arial, Helvetica, sans-serif;
+}
+
+button,
+input,
+textarea,
+select {
+  font: inherit;
+}
+
+::selection {
+  background: var(--primary-soft);
+  color: var(--primary);
+}
