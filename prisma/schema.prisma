@@ -1,0 +1,235 @@
+generator client {
+  provider        = "prisma-client-js"
+  version         = "7.10.1"
+  previewFeatures = ["postgresqlExtensions"]
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// Datasource URL is configured in prisma.config.ts.
+
+enum LeadStatus {
+  NEW
+  CONTACTED
+  QUALIFIED
+  PROPOSAL_SENT
+  WON
+  LOST
+}
+
+enum LeadSource {
+  WEBSITE
+  REFERRAL
+  MANUAL
+  OTHER
+}
+
+enum PropertyType {
+  DETACHED_HOUSE
+  SEMI_DETACHED_HOUSE
+  TERRACED_HOUSE
+  APARTMENT
+  OTHER
+}
+
+enum TaskStatus {
+  PENDING
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+}
+
+enum OutboxEventStatus {
+  PENDING
+  PROCESSING
+  SUCCEEDED
+  FAILED
+}
+
+enum AutomationExecutionStatus {
+  STARTED
+  SUCCEEDED
+  FAILED
+}
+
+enum EmailDeliveryStatus {
+  PENDING
+  SENT
+  DELIVERED
+  BOUNCED
+  FAILED
+  SUPPRESSED
+}
+
+model User {
+  id            String   @id @default(uuid()) @db.Uuid
+  name          String   @db.VarChar(120)
+  email         String   @unique @db.VarChar(255)
+  password_hash String   @db.Text
+  created_at    DateTime @default(now()) @db.Timestamptz(6)
+  updated_at    DateTime @updatedAt @db.Timestamptz(6)
+
+  leadNotes     LeadNote[]
+  activities    Activity[]
+  followUpTasks FollowUpTask[]
+
+  @@map("users")
+}
+
+model Lead {
+  id                       String       @id @default(uuid()) @db.Uuid
+  name                     String       @db.VarChar(255)
+  email                    String       @db.VarChar(255)
+  phone                    String       @db.VarChar(50)
+  postcode                 String       @db.VarChar(20)
+  property_type            PropertyType
+  monthly_electricity_bill Decimal      @db.Decimal(10, 2)
+  status                   LeadStatus   @default(NEW)
+  source                   LeadSource
+  idempotency_key          String       @unique @db.Uuid
+  request_fingerprint      String       @db.Char(64)
+  deleted_at               DateTime?    @db.Timestamptz(6)
+  created_at               DateTime     @default(now()) @db.Timestamptz(6)
+  updated_at               DateTime     @updatedAt @db.Timestamptz(6)
+
+  /// CHECK (monthly_electricity_bill >= 0) must be added in a SQL migration.
+
+  leadNotes     LeadNote[]
+  activities    Activity[]
+  followUpTasks FollowUpTask[]
+  outboxEvents  OutboxEvent[]
+
+  @@index([created_at(sort: Desc)], map: "idx_leads_created_at_desc")
+  @@index([status, created_at(sort: Desc)], map: "idx_leads_status_created_at_desc")
+  @@index([source], map: "idx_leads_source")
+  @@index([deleted_at, created_at(sort: Desc)], map: "idx_leads_deleted_at_created_at_desc")
+  @@map("leads")
+}
+
+model LeadNote {
+  id         String   @id @default(uuid()) @db.Uuid
+  leadId     String   @map("lead_id") @db.Uuid
+  userId     String   @map("user_id") @db.Uuid
+  content    String   @db.Text
+  created_at DateTime @default(now()) @db.Timestamptz(6)
+  updated_at DateTime @updatedAt @db.Timestamptz(6)
+
+  lead Lead @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  @@index([leadId, created_at(sort: Desc)])
+  @@map("lead_notes")
+}
+
+model Activity {
+  id          String   @id @default(uuid()) @db.Uuid
+  leadId      String   @map("lead_id") @db.Uuid
+  userId      String?  @map("user_id") @db.Uuid
+  type        String   @db.VarChar(50)
+  description String   @db.Text
+  metadata    Json?    @db.JsonB
+  created_at  DateTime @default(now()) @db.Timestamptz(6)
+
+  lead Lead  @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([leadId, created_at(sort: Desc)])
+  @@map("activities")
+}
+
+model FollowUpTask {
+  id           String     @id @default(uuid()) @db.Uuid
+  leadId       String     @map("lead_id") @db.Uuid
+  assignedTo   String     @map("assigned_to") @db.Uuid
+  title        String     @db.VarChar(255)
+  description  String?    @db.Text
+  due_at       DateTime   @db.Timestamptz(6)
+  status       TaskStatus @default(PENDING)
+  completed_at DateTime?  @db.Timestamptz(6)
+  created_at   DateTime   @default(now()) @db.Timestamptz(6)
+  updated_at   DateTime   @updatedAt @db.Timestamptz(6)
+
+  lead Lead @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [assignedTo], references: [id], onDelete: Restrict)
+
+  @@index([assignedTo, status, due_at])
+  @@index([status, due_at])
+  @@map("follow_up_tasks")
+}
+
+model OutboxEvent {
+  id              String            @id @default(uuid()) @db.Uuid
+  leadId          String            @map("lead_id") @db.Uuid
+  event_type      String            @db.VarChar(100)
+  payload         Json              @db.JsonB
+  status          OutboxEventStatus @default(PENDING)
+  attempts        Int               @default(0)
+  next_attempt_at DateTime?         @db.Timestamptz(6)
+  locked_at       DateTime?         @db.Timestamptz(6)
+  lease_token     String?           @db.Uuid
+  processed_at    DateTime?         @db.Timestamptz(6)
+  created_at      DateTime          @default(now()) @db.Timestamptz(6)
+  updated_at      DateTime          @default(now()) @db.Timestamptz(6)
+
+  /// CHECK (attempts >= 0) must be added in a SQL migration.
+  /// State/lease consistency constraints must also be added in a SQL migration.
+  /// updated_at intentionally has no @updatedAt: workers use raw SQL.
+
+  lead            Lead                  @relation(fields: [leadId], references: [id], onDelete: Restrict)
+  automations     AutomationExecution[]
+  emailDeliveries EmailDelivery[]
+
+  @@index([status, next_attempt_at, created_at])
+  @@index([status, locked_at])
+  @@map("outbox_events")
+}
+
+model AutomationExecution {
+  id             String                    @id @default(uuid()) @db.Uuid
+  outboxEventId  String                    @map("outbox_event_id") @db.Uuid
+  attempt_number Int
+  status         AutomationExecutionStatus
+  started_at     DateTime                  @default(now()) @db.Timestamptz(6)
+  finished_at    DateTime?                 @db.Timestamptz(6)
+  error_message  String?                   @db.Text
+  created_at     DateTime                  @default(now()) @db.Timestamptz(6)
+
+  /// CHECK (attempt_number >= 1) must be added in a SQL migration.
+
+  outboxEvent OutboxEvent @relation(fields: [outboxEventId], references: [id], onDelete: Cascade)
+
+  @@unique([outboxEventId, attempt_number], map: "uq_automation_executions_event_attempt")
+  @@map("automation_executions")
+}
+
+model EmailDelivery {
+  id                  String              @id @default(uuid()) @db.Uuid
+  outboxEventId       String              @map("outbox_event_id") @db.Uuid
+  email_type          String              @db.VarChar(50)
+  status              EmailDeliveryStatus @default(PENDING)
+  provider_message_id String?             @db.VarChar(255)
+  error_code          String?             @db.VarChar(100)
+  sent_at             DateTime?           @db.Timestamptz(6)
+  created_at          DateTime            @default(now()) @db.Timestamptz(6)
+  updated_at          DateTime            @updatedAt @db.Timestamptz(6)
+
+  outboxEvent OutboxEvent @relation(fields: [outboxEventId], references: [id], onDelete: Cascade)
+
+  @@unique([outboxEventId, email_type], map: "uq_email_deliveries_event_email_type")
+  @@map("email_deliveries")
+}
+
+model CompanySetting {
+  id                 Int      @id @default(1)
+  company_name       String   @db.VarChar(255)
+  notification_email String   @db.VarChar(255)
+  timezone           String   @default("Europe/Berlin") @db.VarChar(100)
+  created_at         DateTime @default(now()) @db.Timestamptz(6)
+  updated_at         DateTime @updatedAt @db.Timestamptz(6)
+
+  /// CHECK (id = 1) must be added in a SQL migration.
+
+  @@map("company_settings")
+}

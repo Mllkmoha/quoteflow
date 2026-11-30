@@ -42,3 +42,6 @@ next-env.d.ts
 
 # Local secrets
 /.env
+
+# Local database schema backups
+/prisma/*.backup
