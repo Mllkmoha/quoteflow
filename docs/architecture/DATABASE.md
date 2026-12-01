@@ -66,17 +66,19 @@ The database stores normalized email values.
 
 Database constraints should prevent leading or trailing whitespace and uppercase values where practical.
 
-### 3.3 Money and Currency
+### 3.3 Solar Qualification and Money
 
-`monthly_electricity_bill` uses `DECIMAL(10,2)` and represents an amount in EUR.
+`annual_electricity_consumption_kwh` is the primary solar qualification metric.
 
 Rules:
 
-- Negative values are rejected.
-- Values must have at most two decimal places.
-- The application must use decimal arithmetic rather than floating-point arithmetic for monetary values.
+- Annual consumption is a required positive integer measured in kWh.
+- City and postcode are required.
+- `monthly_electricity_bill` is optional because a customer may not know the amount.
+- When present, the bill uses `DECIMAL(10,2)` in EUR and must be non-negative.
+- Use decimal arithmetic rather than floating-point arithmetic for monetary values.
 - Currency is fixed to EUR for this portfolio version.
-
+- Validate phone numbers and postcodes in the application without overly restrictive database rules.
 ### 3.4 Timezone
 
 Database timestamps use `TIMESTAMPTZ`.
@@ -206,13 +208,16 @@ Stores incoming residential solar installation quote requests.
 | `id`                       | UUID          | Primary key             |
 | `name`                     | VARCHAR(255)  | NOT NULL                |
 | `email`                    | VARCHAR(255)  | NOT NULL                |
-| `phone`                    | VARCHAR(50)   | NOT NULL                |
-| `postcode`                 | VARCHAR(20)   | NOT NULL                |
-| `property_type`            | VARCHAR(30)   | NOT NULL                |
-| `monthly_electricity_bill` | DECIMAL(10,2) | NOT NULL, CHECK >= 0    |
+| `phone`                              | VARCHAR(50)   | NOT NULL                |
+| `city`                               | VARCHAR(120)  | NOT NULL                |
+| `postcode`                           | VARCHAR(20)   | NOT NULL                |
+| `property_type`                      | VARCHAR(30)   | NOT NULL                |
+| `annual_electricity_consumption_kwh` | INTEGER       | NOT NULL, CHECK > 0     |
+| `monthly_electricity_bill`           | DECIMAL(10,2) | NULL, CHECK >= 0        |
 | `status`                   | VARCHAR(30)   | NOT NULL, DEFAULT 'NEW' |
 | `source`                   | VARCHAR(30)   | NOT NULL                |
 | `idempotency_key`          | UUID          | NOT NULL, UNIQUE        |
+| `request_fingerprint`          | CHAR(64)      | NOT NULL, SHA-256 hex   |
 | `deleted_at`               | TIMESTAMPTZ   | NULL                    |
 | `created_at`               | TIMESTAMPTZ   | NOT NULL, DEFAULT NOW() |
 | `updated_at`               | TIMESTAMPTZ   | NOT NULL, DEFAULT NOW() |
@@ -246,7 +251,9 @@ Rules:
 - Customer email addresses are not unique.
 - `idempotency_key` prevents duplicate creation when the same submission is retried with the same key.
 - The application normalizes email addresses before storage.
-- Negative electricity bill values are rejected.
+- Annual electricity consumption is required, positive, and stored in kWh.
+- City and postcode are required.
+- Monthly electricity bill is optional; when present it must be non-negative and have at most two decimal places.
 - Soft-deleted leads are excluded from normal application queries.
 - Soft-deleted leads must not trigger customer-facing automation.
 - Status, source, and property type must be validated against their allowed values.
@@ -259,15 +266,16 @@ The public quote form must generate or receive a stable UUID idempotency key for
 
 The server must:
 
-1. Validate the idempotency key.
-2. Check whether a lead already exists with that key.
-3. If no record exists, create the lead and its Outbox event in one transaction.
-4. If the key already exists and the request payload matches, return the existing result.
-5. If the key already exists but the request payload differs, return a conflict response.
+1. Validate the idempotency key as a UUID.
+2. Normalize and validate all request fields.
+3. Build a deterministic canonical representation of the normalized business payload, excluding the idempotency key.
+4. Compute a SHA-256 fingerprint and store its lowercase 64-character hexadecimal digest in `request_fingerprint`.
+5. Create the lead and Outbox event in one transaction.
+6. If the key already exists with the same fingerprint, return the existing result.
+7. If the key exists with a different fingerprint, return HTTP 409 Conflict.
+8. Handle concurrent requests through the database unique constraint; a preliminary SELECT alone is insufficient.
 
-The server must not create another lead or Outbox event when the same submission is retried.
-
-The idempotency key must not be reused for a different submission.
+The fingerprint must use deterministic serialization. Avoid logging raw personal data or fingerprints unnecessarily.
 
 ### 6.3 Lead Notes
 
@@ -383,7 +391,8 @@ Stores events that must be processed by the background worker.
 Allowed statuses:
 
 - `PENDING`
-- `PROCESSING`
+- `DISPATCHING`
+- `AWAITING_CALLBACK`
 - `SUCCEEDED`
 - `FAILED`
 
@@ -397,17 +406,16 @@ Rules:
   - `occurredAt`
 - Avoid putting unnecessary customer personal information in the payload.
 - Outbox events must be created in the same database transaction as the business operation that produces them.
-- The worker processes only eligible pending events.
-- Failed events may be retried according to a backoff policy.
-- `locked_at` represents a processing lease timestamp, not a persistent PostgreSQL row lock.
-- `lease_token` identifies the current owner of a processing lease.
-- A worker must present the current lease token when updating or renewing a claimed event.
-- Stale processing events must be recoverable after lease expiration.
-- Processing must exclude soft-deleted leads.
-- Terminal events must have `processed_at` populated.
-- Non-terminal events must not have `processed_at` populated.
-- A processing event must have both `locked_at` and `lease_token` populated.
-- Events that are not processing must not retain an active lease.
+- The worker claims only eligible `PENDING` events.
+- `DISPATCHING` means a worker owns a time-limited dispatch lease.
+- `AWAITING_CALLBACK` means n8n accepted the request and the final workflow callback is pending.
+- `locked_at` and `lease_token` are used only during `DISPATCHING`.
+- Callback deadlines are tracked on the current automation execution, not through a worker lease.
+- Expired dispatch leases and callback deadlines have separate recovery paths.
+- Dispatch must exclude soft-deleted leads.
+- Terminal events require `processed_at`; non-terminal events must not have it.
+- `DISPATCHING` requires both lease fields; all other states require both to be NULL.
+- `next_attempt_at` is only valid for `PENDING` events.
 
 The `updated_at` value must be explicitly updated in raw SQL operations because Prisma's `@updatedAt` behavior is handled by Prisma Client rather than PostgreSQL itself.
 
@@ -421,10 +429,13 @@ Stores each attempt made by the background worker to process an Outbox event.
 | `outbox_event_id` | UUID        | NOT NULL, FK → outbox_events.id |
 | `attempt_number`  | INTEGER     | NOT NULL, CHECK >= 1            |
 | `status`          | VARCHAR(20) | NOT NULL                        |
-| `started_at`      | TIMESTAMPTZ | NOT NULL, DEFAULT NOW()         |
-| `finished_at`     | TIMESTAMPTZ | NULL                            |
-| `error_message`   | TEXT        | NULL                            |
-| `created_at`      | TIMESTAMPTZ | NOT NULL, DEFAULT NOW()         |
+| `started_at`           | TIMESTAMPTZ | NOT NULL, DEFAULT NOW()         |
+| `finished_at`          | TIMESTAMPTZ | NULL                            |
+| `error_message`        | TEXT        | NULL                            |
+| `dispatched_at`        | TIMESTAMPTZ | NULL                            |
+| `callback_deadline_at` | TIMESTAMPTZ | NULL                            |
+| `callback_fingerprint` | CHAR(64)    | NULL                            |
+| `created_at`           | TIMESTAMPTZ | NOT NULL, DEFAULT NOW()         |
 
 Allowed statuses:
 
@@ -566,8 +577,9 @@ Indexes should support the most common application queries.
 | `follow_up_tasks`       | (`assigned_to`, `status`, `due_at`)          | Assigned task queries            |
 | `follow_up_tasks`       | (`status`, `due_at`)                         | Pending and overdue task queries |
 | `outbox_events`         | (`status`, `next_attempt_at`, `created_at`)  | Worker event discovery           |
-| `outbox_events`         | (`status`, `locked_at`)                      | Stale lease recovery             |
-| `automation_executions` | UNIQUE (`outbox_event_id`, `attempt_number`) | Attempt history                  |
+| `outbox_events`         | (`status`, `locked_at`)                      | DISPATCHING lease recovery       |
+| `automation_executions` | UNIQUE (`outbox_event_id`, `attempt_number`) | Attempt history           |
+| `automation_executions` | (`status`, `callback_deadline_at`)           | Callback timeout recovery |
 | `email_deliveries`      | UNIQUE (`outbox_event_id`, `email_type`)     | Email intent deduplication       |
 
 Additional requirements:
@@ -598,163 +610,113 @@ This prevents a lead from being saved without its required automation event.
 
 ### 9.2 Event Claiming
 
-The background worker claims events using PostgreSQL row locking.
+The worker claims events using PostgreSQL row locking.
 
-The claim operation must:
+The claim transaction must:
 
-- Select eligible events with `FOR UPDATE SKIP LOCKED`.
-- Select only events with status `PENDING`.
-- Respect `next_attempt_at` when it is set.
-- Exclude events belonging to soft-deleted leads.
-- Update the event to `PROCESSING`.
-- Increment its `attempts` counter.
-- Set `locked_at`.
-- Generate and store a new `lease_token`.
-- Create the corresponding `automation_executions` row.
+- Select eligible `PENDING` events with `FOR UPDATE SKIP LOCKED`.
+- Respect `next_attempt_at`.
+- Exclude soft-deleted leads.
+- Set status to `DISPATCHING`.
+- Increment `attempts`, set `locked_at`, and generate a fresh `lease_token`.
+- Create an execution row whose `attempt_number` equals the incremented attempt count.
 - Update `updated_at`.
 
-All claim operations must happen in one short database transaction.
-
-Use the newly incremented `attempts` value as the execution's `attempt_number`.
-
-PostgreSQL-specific claim queries may require Prisma `$queryRaw` or custom SQL migrations.
-
-The worker must commit the claim transaction before calling n8n.
+Commit before calling n8n.
 
 ### 9.3 Dispatching Events to n8n
 
-After successfully claiming an event:
+After claiming an event:
 
-1. Commit the database claim transaction.
-2. Build an authenticated n8n webhook request.
-3. Include the stable event ID and minimum required payload.
-4. Send the event to the configured n8n webhook.
-5. Wait only for the webhook acceptance response, subject to a configured HTTP timeout.
-6. Treat a successful HTTP 2xx response as confirmation that n8n accepted the request, not proof that the workflow completed successfully.
-7. After acceptance, release the worker lease while keeping the Outbox event in `PROCESSING`.
-8. Keep the corresponding automation execution in `STARTED` until the final workflow result is received through the authenticated callback endpoint.
-9. Do not let the worker mark the event `SUCCEEDED` merely because n8n returned HTTP 2xx.
+1. Send an authenticated webhook request containing the stable event ID and current attempt number.
+2. Apply a configured HTTP timeout.
+3. Treat HTTP 2xx only as acceptance, not workflow completion.
+4. On confirmed acceptance, transition `DISPATCHING` to `AWAITING_CALLBACK`, clear lease fields, and set `dispatched_at` and `callback_deadline_at` on the current execution.
+5. Keep the execution `STARTED` until a final callback is accepted.
 
-The worker is responsible for dispatching events, not monitoring the full workflow execution.
+The acknowledgement must use compare-and-set conditions for event ID, `DISPATCHING` status, lease token, and current attempt. A callback may arrive before the worker persists the acknowledgement; a valid callback for the current attempt must be allowed to finalize an event still in `DISPATCHING`. The acknowledgement must never overwrite a terminal callback result.
 
-n8n is responsible for executing the workflow and reporting its final outcome through the application's authenticated callback API.
-
-The callback API is responsible for validating the callback, applying idempotency protections, and recording the final execution and Outbox event status in PostgreSQL.
-
-If the webhook request times out or its outcome is ambiguous, the worker may retry dispatch using the same stable event ID. The receiving workflow must use that ID to prevent duplicate processing and external side effects wherever possible.
-
-Never keep a database transaction or row lock open while waiting for the n8n webhook response or workflow completion.
+On request failure or ambiguous timeout, close the attempt and retry or fail according to policy. Reuse the stable event ID with a new attempt number. Never hold a database transaction open during HTTP requests.
 
 ### 9.4 Lease Ownership
 
-`locked_at` is a lease timestamp used while a worker is dispatching an event. It is not a persistent PostgreSQL row lock.
+`locked_at` is a dispatch lease timestamp, not a persistent PostgreSQL row lock. `lease_token` identifies the current dispatch worker.
 
-`lease_token` identifies the worker that currently owns the dispatch attempt.
+Every worker update must verify the event ID, `DISPATCHING` status, current lease token, and current attempt number. A worker that lost ownership must not update the event or execution.
 
-Every worker update that changes a claimed event must verify:
+After webhook acceptance, release the lease and transition to `AWAITING_CALLBACK`. The callback deadline belongs to the execution record.
 
-- Event ID matches.
-- Status is still `PROCESSING`.
-- Lease token matches the token returned by the claim operation.
+### 9.5 Lease Expiration and Callback Timeout Recovery
 
-A worker that no longer owns the lease must not update the event or its current execution.
+These are separate recovery paths.
 
-Lease renewal must also verify the current lease token.
+**Expired dispatch lease:**
 
-After n8n confirms webhook acceptance, the worker must release its lease without marking the Outbox event as `SUCCEEDED`. The event remains `PROCESSING` while the workflow executes.
+1. Lock and re-check the `DISPATCHING` event.
+2. Verify the current attempt and expired lease.
+3. Mark its execution `FAILED` with a safe recovery reason.
+4. Clear lease fields.
+5. Retry as `PENDING` with `next_attempt_at`, or mark terminal `FAILED` and set `processed_at` when attempts are exhausted.
 
-The final workflow callback must verify the stable event ID and corresponding execution attempt, reject stale or duplicate results, and apply the final state transition transactionally.
+**Expired callback deadline:**
 
-A stale worker must never overwrite a newer worker's result, and a delayed callback must never overwrite a newer execution attempt.
+1. Lock the `AWAITING_CALLBACK` event and current execution.
+2. Verify the execution is still `STARTED` and its deadline has expired.
+3. Mark the execution `FAILED`, set `finished_at`, and record a callback-timeout reason.
+4. Retry or terminally fail the event according to policy.
 
-### 9.5 Lease Expiration and Recovery
-
-If a worker crashes while processing an event, another worker must eventually be able to recover it after the lease expires.
-
-Requirements:
-
-- Define a configurable processing lease duration.
-- Detect stale `PROCESSING` events.
-- Recover stale events safely.
-- Mark the abandoned execution as `FAILED`.
-- Record an appropriate timeout or recovery reason.
-- Clear the previous lease.
-- Make the event eligible for retry if its retry limit has not been reached.
-- Generate a new lease token when the event is claimed again.
-- Prevent the previous worker from modifying the recovered event.
-
-Lease duration must account for the configured n8n request timeout and expected workflow execution time.
-
-For long-running operations, renew the lease using a heartbeat mechanism.
+Both paths must be transactional. A late callback from an expired attempt must be rejected. Do not use `locked_at` for callback timeout detection.
 
 ### 9.6 Retry Policy
 
-Transient failures may be retried using exponential backoff.
+Use bounded exponential backoff with jitter.
 
-Requirements:
-
-- Increment the attempt counter for every claimed attempt.
-- Set `next_attempt_at` when scheduling a retry.
-- Clear the active lease when scheduling a retry.
-- Mark permanently exhausted events as `FAILED`.
-- Store the failure reason in the corresponding execution record.
-- Avoid retrying non-recoverable validation or authorization errors indefinitely.
-- Make the maximum attempt count configurable.
-- Apply a maximum backoff duration.
-- Add jitter to reduce synchronized retries when multiple events fail simultaneously.
-
-Example retry progression:
-
-- First retry: short delay.
-- Second retry: longer delay.
-- Third retry: longer delay.
-- Subsequent retries: exponential backoff until the configured maximum.
-
-The exact delay values are application configuration, not hard-coded database constraints.
+- Increment `attempts` for every claim.
+- Set `next_attempt_at` only when scheduling a `PENDING` retry.
+- Clear lease fields when retrying.
+- Mark exhausted events `FAILED`.
+- Store safe failure categories on execution records.
+- Do not retry permanent validation or authorization errors indefinitely.
+- Configure maximum attempts, base delay, maximum delay, and jitter.
+- Each retry creates a new execution with a new attempt number, while retaining the stable Outbox event ID.
 
 ### 9.7 Event Completion
 
-On successful processing:
+A final callback must contain the stable event ID, exact attempt number, and final `SUCCEEDED` or `FAILED` outcome.
 
-1. Verify current lease ownership.
-2. Update the current execution to `SUCCEEDED`.
-3. Set its `finished_at`.
-4. Update the Outbox event to `SUCCEEDED`.
-5. Set `processed_at`.
-6. Clear `locked_at`.
-7. Clear `lease_token`.
-8. Clear `next_attempt_at`.
-9. Update `updated_at`.
+In one short transaction:
 
-All database updates must happen in one short transaction.
+1. Lock the event and matching execution.
+2. Verify the attempt is current and the event is `DISPATCHING` or `AWAITING_CALLBACK`.
+3. Validate and authenticate the callback.
+4. Set the execution's terminal status and `finished_at`.
+5. Store the callback fingerprint.
+6. Set the Outbox event's matching terminal status and `processed_at`.
+7. Ensure lease fields and `next_attempt_at` are NULL.
+8. Update `updated_at`.
 
 ### 9.8 Event Failure
 
-On a failed attempt:
+Failures may be reported by the dispatch worker, n8n callback, or timeout recovery.
 
-1. Verify current lease ownership.
-2. Update the current execution to `FAILED`.
-3. Set its `finished_at`.
-4. Store a safe, useful error description.
-5. Decide whether the failure is retryable.
-6. If retryable and attempts remain, set the event to `PENDING` and schedule `next_attempt_at`.
-7. Otherwise, set the event to `FAILED` and populate `processed_at`.
-8. Clear the active lease.
-9. Update `updated_at`.
-
-All database updates must happen in one short transaction.
+The transaction must verify the current attempt, mark its execution `FAILED`, set `finished_at`, store safe error information, and either schedule a retry or mark the event terminally `FAILED`. Clear lease fields and update timestamps. Stale workers and callbacks must not modify the current attempt.
 
 ### 9.9 Delivery Guarantee
 
-The system provides at-least-once event delivery.
+The system provides at-least-once dispatch semantics. It does not promise exactly-once workflow execution or exactly-once external side effects.
 
-It does not promise exactly-once processing.
+An event may be dispatched more than once when a worker crashes, a network request times out, or acceptance is ambiguous.
 
-Duplicate delivery remains possible when a worker crashes after an external side effect but before recording success.
+Requirements:
 
-Consumers must use the stable event ID for idempotency wherever possible.
+- The stable Outbox `eventId` is the idempotency key for external side effects across all attempts of that event.
+- n8n must deduplicate side effects by `eventId` wherever possible, especially customer-facing email and other non-repeatable actions.
+- The attempt number is a separate correlation value. Every callback must identify the exact attempt that produced or confirmed its result.
+- If a later attempt discovers that the side effect was already completed for the same `eventId`, it must not repeat that side effect; it must still report the result for the current attempt.
+- A callback from an older attempt must never finalize a newer attempt.
+- A successful HTTP response from n8n proves acceptance only, not workflow completion or exactly-once side effects.
 
-The application must not claim that a successful HTTP response alone proves that every external side effect occurred exactly once.
+Consumers must implement idempotency at the automation boundary. Where an external provider does not support idempotency, duplicate side effects remain a documented risk.
 
 ### 9.10 Soft-Deleted Leads
 
@@ -800,34 +762,35 @@ Requirements:
 
 ### 10.3 Callback Endpoint
 
-n8n reports processing and email outcomes through application callback endpoints.
+n8n reports automation and email outcomes through application callback endpoints.
 
 The application must:
 
-- Authenticate callback requests.
-- Validate the payload using Zod.
-- Verify the referenced event and delivery intent.
+- Authenticate callback requests and validate payloads using Zod.
+- Verify the referenced Outbox event and exact execution attempt.
 - Verify that the event belongs to the expected workflow.
-- Reject invalid or unauthorized updates.
-- Make callback processing idempotent.
-- Record timestamps and safe error information.
-- Avoid storing secrets or unnecessary personal information.
+- Accept a first-time final callback only when its attempt is current and the event is `DISPATCHING` or `AWAITING_CALLBACK`.
+- Permit a valid current-attempt callback to finalize an event while it is still `DISPATCHING`; this handles callback-before-worker-acknowledgement races.
+- Serialize callback and worker acknowledgement updates using a transaction with row locking or equivalent compare-and-set conditions.
+- Ensure worker acknowledgement cannot overwrite a callback that has already finalized the event.
+- Reject first-time callbacks for stale attempts and reject unauthorized or malformed updates.
+- Record timestamps and safe error information without storing secrets or unnecessary personal information.
 
 A callback must not be allowed to modify arbitrary leads or arbitrary Outbox events.
 
 ### 10.4 Callback Idempotency
 
-Repeated callback delivery must not create duplicate delivery records or duplicate activities.
+Automation callbacks must include the Outbox event ID, exact attempt number, final `SUCCEEDED` or `FAILED` outcome, and safe structured error information when applicable.
 
-The callback must use stable identifiers such as:
+Compute a deterministic SHA-256 fingerprint from the canonical outcome and permitted safe error fields. Store it in the matching execution's `callback_fingerprint` in the same transaction as the accepted terminal callback.
 
-- Outbox event ID.
-- Email type.
-- Provider message ID where available.
+- An identical duplicate callback for an execution whose callback was already recorded is an idempotent no-op, even if the Outbox event has since moved to another attempt.
+- A different callback for an execution that already has a recorded callback fingerprint is a conflict and must be rejected.
+- A first-time callback for an old attempt must be rejected; it must never change the current event state.
+- A callback for the current attempt may finalize the event from `DISPATCHING` or `AWAITING_CALLBACK`.
+- Callback handling must not repeat external side effects.
 
-The unique constraint on (`outbox_event_id`, `email_type`) ensures one delivery intent per email type for a given event.
-
-Callback handlers must validate state transitions before updating records.
+Email callbacks use the Outbox event ID, email type, and provider message ID where available. The unique constraint on (`outbox_event_id`, `email_type`) ensures one delivery intent per email type. Validate state transitions before updating records.
 
 ## 11. Email Delivery Lifecycle
 
@@ -1012,11 +975,12 @@ The database and its dependent services must support the following operational r
 
 ### 17.2 Worker Reliability
 
-- The worker must process only eligible pending or retryable outbox events.
-- Event claiming must use database transactions and row-level locking.
-- Every processing attempt must have a unique lease token.
-- A worker must not update an event after losing ownership of its lease.
-- Expired processing leases must be recoverable.
+- The worker claims only eligible `PENDING` events using transactional row-level locking.
+- A claimed event enters `DISPATCHING` and receives a unique lease token.
+- After n8n accepts the webhook, the event enters `AWAITING_CALLBACK` and the dispatch lease is cleared.
+- Dispatch lease expiration applies only to `DISPATCHING` events.
+- Callback deadlines are tracked per automation execution and recovered separately from dispatch leases.
+- A worker must not update an event after losing ownership of its lease or after a callback has finalized it.
 - Retry attempts must respect configured limits and backoff policies.
 - Permanently failed events must remain inspectable.
 
@@ -1070,13 +1034,15 @@ This database design establishes the following guarantees and limitations.
 
 ### 18.2 Delivery Semantics
 
-The outbox and worker design provides at-least-once dispatch semantics.
+The Outbox and worker design provides at-least-once dispatch semantics.
 
 An event may be dispatched more than once when a worker crashes, a network request times out, or the worker cannot determine whether n8n accepted the request.
 
-Idempotency protections must therefore exist at the application and automation boundaries.
+The stable event ID is retained across retries and must be used by n8n as the idempotency key for external side effects wherever supported. The attempt number identifies the specific dispatch attempt and must be included in callbacks.
 
-The system must not claim exactly-once execution or exactly-once email delivery.
+If a retry discovers that an external side effect has already completed for the same event ID, it must not repeat that side effect, but it must report the outcome for the current attempt. A stale callback must not finalize a newer attempt.
+
+The system does not promise exactly-once workflow execution or exactly-once external side effects. External systems without idempotency support may still produce duplicates.
 
 ### 18.3 External Service Limitations
 
