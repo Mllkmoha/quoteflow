@@ -43,7 +43,8 @@ enum TaskStatus {
 
 enum OutboxEventStatus {
   PENDING
-  PROCESSING
+  DISPATCHING
+  AWAITING_CALLBACK
   SUCCEEDED
   FAILED
 }
@@ -82,10 +83,12 @@ model Lead {
   id                       String       @id @default(uuid()) @db.Uuid
   name                     String       @db.VarChar(255)
   email                    String       @db.VarChar(255)
-  phone                    String       @db.VarChar(50)
-  postcode                 String       @db.VarChar(20)
-  property_type            PropertyType
-  monthly_electricity_bill Decimal      @db.Decimal(10, 2)
+  phone                              String       @db.VarChar(50)
+  city                               String       @db.VarChar(120)
+  postcode                           String       @db.VarChar(20)
+  property_type                      PropertyType
+  annual_electricity_consumption_kwh Int
+  monthly_electricity_bill           Decimal?     @db.Decimal(10, 2)
   status                   LeadStatus   @default(NEW)
   source                   LeadSource
   idempotency_key          String       @unique @db.Uuid
@@ -94,7 +97,8 @@ model Lead {
   created_at               DateTime     @default(now()) @db.Timestamptz(6)
   updated_at               DateTime     @updatedAt @db.Timestamptz(6)
 
-  /// CHECK (monthly_electricity_bill >= 0) must be added in a SQL migration.
+  /// SQL CHECK constraints: annual_electricity_consumption_kwh > 0;
+  /// monthly_electricity_bill IS NULL OR monthly_electricity_bill >= 0.
 
   leadNotes     LeadNote[]
   activities    Activity[]
@@ -173,8 +177,9 @@ model OutboxEvent {
   created_at      DateTime          @default(now()) @db.Timestamptz(6)
   updated_at      DateTime          @default(now()) @db.Timestamptz(6)
 
-  /// CHECK (attempts >= 0) must be added in a SQL migration.
-  /// State/lease consistency constraints must also be added in a SQL migration.
+  /// SQL CHECK constraints: attempts >= 0; DISPATCHING requires locked_at and lease_token;
+  /// all other states require both lease fields to be NULL; terminal states require processed_at;
+  /// next_attempt_at is only valid for PENDING events.
   /// updated_at intentionally has no @updatedAt: workers use raw SQL.
 
   lead            Lead                  @relation(fields: [leadId], references: [id], onDelete: Restrict)
@@ -193,14 +198,19 @@ model AutomationExecution {
   status         AutomationExecutionStatus
   started_at     DateTime                  @default(now()) @db.Timestamptz(6)
   finished_at    DateTime?                 @db.Timestamptz(6)
-  error_message  String?                   @db.Text
-  created_at     DateTime                  @default(now()) @db.Timestamptz(6)
+  error_message        String?                   @db.Text
+  dispatched_at        DateTime?                 @db.Timestamptz(6)
+  callback_deadline_at  DateTime?                 @db.Timestamptz(6)
+  callback_fingerprint  String?                   @db.Char(64)
+  created_at            DateTime                  @default(now()) @db.Timestamptz(6)
 
-  /// CHECK (attempt_number >= 1) must be added in a SQL migration.
+  /// SQL CHECK constraints: attempt_number >= 1; STARTED requires finished_at NULL;
+  /// terminal statuses require finished_at NOT NULL; callback_deadline_at requires dispatched_at.
 
   outboxEvent OutboxEvent @relation(fields: [outboxEventId], references: [id], onDelete: Cascade)
 
   @@unique([outboxEventId, attempt_number], map: "uq_automation_executions_event_attempt")
+  @@index([status, callback_deadline_at], map: "idx_automation_executions_status_callback_deadline")
   @@map("automation_executions")
 }
 
