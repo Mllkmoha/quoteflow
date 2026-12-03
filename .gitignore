@@ -45,3 +45,6 @@ next-env.d.ts
 
 # Local database schema backups
 /prisma/*.backup
+
+# Local backup files
+*.bak
