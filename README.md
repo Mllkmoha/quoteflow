@@ -1,36 +1,67 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+
+# QuoteFlow
+
+### Solar Operations & Lead Management Platform
+
+QuoteFlow is a SaaS application designed to help residential solar installation businesses manage customer inquiries, organize leads, track follow-ups, and monitor their sales pipeline.
+
+## Overview
+
+A business-focused platform built to simplify lead management and bring customer workflows into one place.
+
+## Core Workflows
+
+- **Lead Management** — Organize and track incoming customer inquiries.
+- **Follow-ups** — Manage tasks and upcoming customer interactions.
+- **Activity Timeline** — Keep track of customer-related activities.
+- **Pipeline Overview** — Monitor lead activity and business performance.
+- **Public Quote Intake** — Collect residential solar installation inquiries.
+
+## Tech Stack
+
+- **Frontend:** Next.js, React, TypeScript, Tailwind CSS
+- **Backend:** Next.js, Node.js
+- **Database:** PostgreSQL
+- **ORM:** Prisma
+- **Infrastructure:** Docker
+- **Automation:** n8n (planned integration)
 
 ## Getting Started
 
-First, run the development server:
+### Prerequisites
+
+- Node.js
+- pnpm
+- PostgreSQL
+- Docker (optional)
+
+### Installation
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+git clone https://github.com/Mllkmoha/quoteflow.git
+cd quoteflow
+
+corepack pnpm install
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Configure your `DATABASE_URL` in `.env` and make sure PostgreSQL is running.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+Start the development server:
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+```bash
+corepack pnpm dev
+```
 
-## Learn More
+Open [http://localhost:3000](http://localhost:3000).
 
-To learn more about Next.js, take a look at the following resources:
+## Project Status
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+QuoteFlow is currently under development.
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+## Author
 
-## Deploy on Vercel
+**Mohamed Rafik Mellouk**
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+[Portfolio](https://mohamed-portfolio-b2d.pages.dev) ·
+[GitHub](https://github.com/Mllkmoha) ·
+[LinkedIn](https://www.linkedin.com/in/mohamed-mellouk-a9114233a/)
