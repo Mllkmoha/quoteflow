@@ -49,6 +49,23 @@ const NAVIGATION_GROUPS: NavigationGroup[] = [
   },
 ];
 
+function isNavigationItemActive(pathname: string, href?: string) {
+  if (!href) return false;
+  if (href === "/") return pathname === "/";
+
+  return pathname === href || pathname.startsWith(`${href}/`);
+}
+
+function getPageTitle(pathname: string) {
+  if (pathname === "/") return "Overview";
+  if (pathname === "/leads") return "Leads";
+  if (pathname.startsWith("/leads/")) return "Lead details";
+  if (pathname === "/follow-ups") return "Follow-ups";
+
+  const lastSegment = pathname.split("/").filter(Boolean).at(-1);
+  return lastSegment?.replace(/-/g, " ") ?? "Workspace";
+}
+
 function Sidebar({
   onNavigate,
   mobile = false,
@@ -120,7 +137,7 @@ function Sidebar({
             <ul className="space-y-1">
               {group.items.map((item) => {
                 const Icon = item.icon;
-                const isActive = item.href === pathname;
+                const isActive = isNavigationItemActive(pathname, item.href);
 
                 return (
                   <li key={item.label}>
@@ -211,11 +228,7 @@ function AppShellContent({ children }: AppShellProps) {
     }
   }, [mobileNavigationOpen]);
 
-  const pathSegments = pathname.split("/").filter(Boolean);
-  const pageTitle =
-    pathname === "/"
-      ? "Overview"
-      : (pathSegments[pathSegments.length - 1] ?? "Workspace").replace(/-/g, " ");
+  const pageTitle = getPageTitle(pathname);
 
   function closeMobileNavigation() {
     setMobileNavigationOpen(false);
@@ -254,6 +267,7 @@ function AppShellContent({ children }: AppShellProps) {
               onClick={() => setMobileNavigationOpen(true)}
               aria-label="Open navigation"
               aria-controls="mobile-navigation"
+              aria-haspopup="dialog"
               aria-expanded={mobileNavigationOpen}
               className="rounded-lg p-2 text-muted hover:bg-surface-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary lg:hidden"
             >
