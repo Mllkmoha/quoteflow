@@ -153,7 +153,7 @@ export async function getLeadsPage(query: LeadsQuery = {}) {
     counts,
     filters: {
       search,
-      status: status ?? "ALL",
+      status: (status ?? "ALL") as LeadStatus | "ALL",
     },
   };
 }
@@ -196,6 +196,18 @@ export async function getLeadDetails(id: string) {
           },
         },
       },
+      followUpTasks: {
+        orderBy: [{ due_at: "asc" }, { id: "asc" }],
+        select: {
+          id: true,
+          title: true,
+          description: true,
+          due_at: true,
+          status: true,
+          completed_at: true,
+          user: { select: { name: true } },
+        },
+      },
     },
   });
 
@@ -221,6 +233,15 @@ export async function getLeadDetails(id: string) {
       description: activity.description,
       createdAt: activity.created_at.toISOString(),
       userName: activity.user?.name ?? null,
+    })),
+    followUpTasks: lead.followUpTasks.map((task) => ({
+      id: task.id,
+      title: task.title,
+      description: task.description,
+      dueAt: task.due_at.toISOString(),
+      status: task.status,
+      completedAt: task.completed_at?.toISOString() ?? null,
+      assignedToName: task.user.name,
     })),
   };
 }
