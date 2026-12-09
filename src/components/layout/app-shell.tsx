@@ -76,7 +76,7 @@ function Sidebar({
   const pathname = usePathname();
 
   return (
-    <aside className="flex h-full w-[var(--sidebar-width)] flex-col border-r border-border bg-surface">
+    <aside className="flex h-full w-[var(--sidebar-width)] max-w-[85vw] flex-col border-r border-border bg-surface">
       <div className="flex h-16 shrink-0 items-center justify-between border-b border-border px-5">
         <Link
           href="/"
@@ -127,7 +127,7 @@ function Sidebar({
         </div>
       </div>
 
-      <nav aria-label="Main navigation" className="flex-1 space-y-7 overflow-y-auto px-3">
+      <nav aria-label="Main navigation" className="min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain px-3">
         {NAVIGATION_GROUPS.map((group) => (
           <section key={group.label}>
             <h2 className="mb-2 px-3 text-[10px] font-semibold tracking-[0.14em] text-muted-foreground">
@@ -146,7 +146,7 @@ function Sidebar({
                         href={item.href}
                         onClick={onNavigate}
                         aria-current={isActive ? "page" : undefined}
-                        className={`flex items-center gap-3 rounded-lg px-3 py-2.5 text-[13px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
+                        className={`flex min-h-[44px] items-center gap-3 rounded-lg px-3 py-2.5 text-[13px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
                           isActive
                             ? "bg-primary-soft font-semibold text-primary"
                             : "text-muted hover:bg-surface-muted hover:text-foreground"
@@ -159,7 +159,7 @@ function Sidebar({
                       <div
                         aria-disabled="true"
                         title="This section will be enabled when its page is built."
-                        className="flex cursor-not-allowed items-center gap-3 rounded-lg px-3 py-2.5 text-[13px] text-muted-foreground opacity-60"
+                        className="flex min-h-[44px] cursor-not-allowed items-center gap-3 rounded-lg px-3 py-2.5 text-[13px] text-muted-foreground"
                       >
                         <Icon size={18} strokeWidth={1.8} />
                         <span>{item.label}</span>
@@ -180,7 +180,7 @@ function Sidebar({
         <div
           aria-disabled="true"
           title="Settings will be available in a later build step."
-          className="mb-3 flex cursor-not-allowed items-center gap-3 rounded-lg px-3 py-2.5 text-[13px] text-muted-foreground opacity-60"
+          className="mb-2 flex min-h-[44px] cursor-not-allowed items-center gap-3 rounded-lg px-3 py-2.5 text-[13px] text-muted-foreground"
         >
           <Settings size={18} strokeWidth={1.8} />
           <span>Settings</span>
@@ -235,7 +235,7 @@ function AppShellContent({ children }: AppShellProps) {
   }
 
   return (
-    <div className="flex min-h-screen bg-background text-foreground">
+    <div className="flex min-h-dvh bg-background text-foreground">
       <div className="sticky top-0 hidden h-dvh shrink-0 lg:block">
         <Sidebar />
       </div>
@@ -259,7 +259,7 @@ function AppShellContent({ children }: AppShellProps) {
         <Sidebar mobile onNavigate={closeMobileNavigation} />
       </dialog>
 
-      <div className="flex min-w-0 flex-1 flex-col">
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         <header className="sticky top-0 z-30 flex h-16 shrink-0 items-center justify-between border-b border-border bg-surface px-4 sm:px-6 lg:px-8">
           <div className="flex min-w-0 items-center gap-3">
             <button
@@ -269,7 +269,7 @@ function AppShellContent({ children }: AppShellProps) {
               aria-controls="mobile-navigation"
               aria-haspopup="dialog"
               aria-expanded={mobileNavigationOpen}
-              className="rounded-lg p-2 text-muted hover:bg-surface-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary lg:hidden"
+              className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg text-muted hover:bg-surface-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary lg:hidden"
             >
               <Menu size={20} />
             </button>
@@ -295,7 +295,7 @@ function AppShellContent({ children }: AppShellProps) {
           </span>
         </header>
 
-        <main className="mx-auto w-full max-w-[1600px] flex-1 px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
+        <main className="mx-auto min-h-0 w-full max-w-[1600px] flex-1 px-4 py-6 pb-16 sm:px-6 lg:px-8 lg:py-8">
           {children}
         </main>
       </div>
@@ -308,7 +308,7 @@ export function AppShell({ children }: AppShellProps) {
     <Suspense
       fallback={
         <div
-          className="flex min-h-screen items-center justify-center bg-background text-sm text-muted"
+          className="flex min-h-dvh items-center justify-center bg-background text-sm text-muted"
           role="status"
         >
           Loading workspace...
