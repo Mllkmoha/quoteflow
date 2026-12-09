@@ -3,7 +3,7 @@ import { authConfig } from "@/auth.config";
 
 const { auth } = NextAuth(authConfig);
 
-export default auth((request) => {
+export default auth(() => {
   // Route authorization is handled by authConfig.callbacks.authorized.
 });
 
