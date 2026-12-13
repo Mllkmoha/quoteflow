@@ -2,7 +2,6 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { useRouter } from "next/navigation";
 import { Check, ChevronDown, LoaderCircle } from "lucide-react";
 import { updateFollowUpTaskStatus } from "@/app/leads/[id]/actions";
 
@@ -24,7 +23,6 @@ export function FollowUpTaskControl({
   taskId: string;
   currentStatus: TaskStatus;
 }) {
-  const router = useRouter();
   const router = useRouter();
   const [status, setStatus] = useState<TaskStatus>(currentStatus);
   const [message, setMessage] = useState("");
@@ -51,7 +49,6 @@ export function FollowUpTaskControl({
       setMessage(
         result.unchanged ? "Task is already up to date." : "Task updated.",
       );
-      router.refresh();
       router.refresh();
     });
   }
