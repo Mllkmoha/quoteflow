@@ -1,262 +1,72 @@
-import Link from "next/link";
 import { Suspense, type ReactNode } from "react";
+import Link from "next/link";
 import { notFound } from "next/navigation";
-import { connection } from "next/server";
 import {
   ArrowLeft,
-  CalendarClock,
   CalendarDays,
-  CheckCircle2,
-  Clock3,
+  ClipboardList,
   FileText,
   Hash,
+  House,
   Mail,
   MapPin,
   Phone,
-  RefreshCw,
-  UserRound,
+  Sun,
   Zap,
 } from "lucide-react";
 
 import { AppShell } from "@/components/layout/app-shell";
-import { FollowUpTasks } from "@/components/leads/follow-up-tasks";
+import { LeadActivityTimeline } from "@/components/leads/lead-activity-timeline";
 import { LeadStatusControl } from "@/components/leads/lead-status-control";
+import { FollowUpTasks } from "@/components/leads/follow-up-tasks";
 import { getLeadDetails } from "@/lib/leads/queries";
 
-type LeadActivity = {
-  id: string;
-  type: string;
-  description: string;
-  createdAt: string;
-  userName: string | null;
-};
-
-const dateTimeFormatter = new Intl.DateTimeFormat("en-GB", {
-  dateStyle: "medium",
-  timeStyle: "short",
-  timeZone: "Europe/Berlin",
-});
-
-const dateKeyFormatter = new Intl.DateTimeFormat("en-CA", {
-  year: "numeric",
-  month: "2-digit",
-  day: "2-digit",
-  timeZone: "Europe/Berlin",
-});
-
-const dateLabelFormatter = new Intl.DateTimeFormat("en-GB", {
-  dateStyle: "full",
-  timeZone: "Europe/Berlin",
-});
-
-const numberFormatter = new Intl.NumberFormat("de-DE");
-
-const currencyFormatter = new Intl.NumberFormat("de-DE", {
-  style: "currency",
-  currency: "EUR",
-});
-
-const propertyTypeLabels: Record<string, string> = {
+const PROPERTY_TYPE_LABELS: Record<string, string> = {
   DETACHED_HOUSE: "Detached house",
   SEMI_DETACHED_HOUSE: "Semi-detached house",
   TERRACED_HOUSE: "Terraced house",
   APARTMENT: "Apartment",
-  OTHER: "Other property type",
+  OTHER: "Other",
 };
 
-const sourceLabels: Record<string, string> = {
-  WEBSITE: "Website enquiry",
+const SOURCE_LABELS: Record<string, string> = {
+  WEBSITE: "Website",
   REFERRAL: "Referral",
   MANUAL: "Added manually",
-  OTHER: "Other source",
+  OTHER: "Other",
 };
 
-const activityTypeLabels: Record<string, string> = {
-  QUOTE_REQUEST_RECEIVED: "Quote request received",
-  LEAD_STATUS_CHANGED: "Lead status changed",
-  FOLLOW_UP_TASK_STATUS_CHANGED: "Follow-up task updated",
-};
+const DATE_FORMATTER = new Intl.DateTimeFormat("en-GB", {
+  day: "2-digit",
+  month: "short",
+  year: "numeric",
+  timeZone: "Europe/Berlin",
+});
 
-type ActivityGroup = {
-  key: string;
-  label: string;
-  items: LeadActivity[];
-};
+const DATE_TIME_FORMATTER = new Intl.DateTimeFormat("en-GB", {
+  day: "2-digit",
+  month: "short",
+  year: "numeric",
+  hour: "2-digit",
+  minute: "2-digit",
+  hourCycle: "h23",
+  timeZone: "Europe/Berlin",
+});
 
-function groupActivitiesByDay(activities: LeadActivity[]): ActivityGroup[] {
-  const groups = new Map<string, ActivityGroup>();
+const CONSUMPTION_FORMATTER = new Intl.NumberFormat("de-DE", {
+  maximumFractionDigits: 0,
+});
 
-  for (const activity of activities) {
-    const date = new Date(activity.createdAt);
-    const key = dateKeyFormatter.format(date);
-    const existingGroup = groups.get(key);
-
-    if (existingGroup) {
-      existingGroup.items.push(activity);
-      continue;
-    }
-
-    groups.set(key, {
-      key,
-      label: dateLabelFormatter.format(date),
-      items: [activity],
-    });
-  }
-
-  return Array.from(groups.values());
-}
-
-function getActivityTitle(type: string): string {
-  return (
-    activityTypeLabels[type] ??
-    type
-      .toLowerCase()
-      .split("_")
-      .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
-      .join(" ")
-  );
-}
-
-function ActivityIcon({ type }: { type: string }) {
-  if (type === "LEAD_STATUS_CHANGED") {
-    return <RefreshCw size={15} />;
-  }
-
-  if (type === "FOLLOW_UP_TASK_STATUS_CHANGED") {
-    return <CalendarClock size={15} />;
-  }
-
-  if (type === "QUOTE_REQUEST_RECEIVED") {
-    return <FileText size={15} />;
-  }
-
-  return <Clock3 size={15} />;
-}
-
-function ActivityTimeline({ activities }: { activities: LeadActivity[] }) {
-  const groups = groupActivitiesByDay(activities);
-
-  return (
-    <section
-      aria-labelledby="activity-heading"
-      className="overflow-hidden rounded-xl border border-border bg-surface"
-    >
-      <div className="flex items-center justify-between gap-3 border-b border-border px-5 py-4">
-        <div>
-          <h2 id="activity-heading" className="text-sm font-semibold text-foreground">
-            Activity history
-          </h2>
-          <p className="mt-1 text-xs text-muted-foreground">
-            A chronological record of changes and customer activity.
-          </p>
-        </div>
-        <span className="rounded-full bg-background px-2.5 py-1 text-xs font-medium tabular-nums text-muted">
-          {activities.length} {activities.length === 1 ? "event" : "events"}
-        </span>
-      </div>
-
-      {groups.length === 0 ? (
-        <div className="px-5 py-12 text-center">
-          <span className="mx-auto flex size-10 items-center justify-center rounded-full bg-surface-muted text-muted">
-            <Clock3 size={18} />
-          </span>
-          <p className="mt-3 text-sm font-medium text-foreground">
-            No activity recorded
-          </p>
-          <p className="mt-1 text-xs text-muted">
-            Changes and customer interactions will appear here.
-          </p>
-        </div>
-      ) : (
-        <div className="space-y-6 px-5 py-5">
-          {groups.map((group) => (
-            <section key={group.key} aria-label={group.label}>
-              <div className="mb-4 flex items-center gap-3">
-                <h3 className="shrink-0 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
-                  {group.label}
-                </h3>
-                <span className="h-px flex-1 bg-border" />
-              </div>
-
-              <ol className="space-y-0">
-                {group.items.map((activity, index) => (
-                  <li
-                    key={activity.id}
-                    className="relative flex gap-3 pb-5 last:pb-0"
-                  >
-                    {index < group.items.length - 1 && (
-                      <span
-                        aria-hidden="true"
-                        className="absolute bottom-0 left-[15px] top-8 w-px bg-border"
-                      />
-                    )}
-
-                    <span
-                      aria-hidden="true"
-                      className="relative z-10 flex size-8 shrink-0 items-center justify-center rounded-full border border-border bg-background text-muted"
-                    >
-                      <ActivityIcon type={activity.type} />
-                    </span>
-
-                    <div className="min-w-0 flex-1 pt-0.5">
-                      <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1">
-                        <h4 className="text-xs font-semibold text-foreground">
-                          {getActivityTitle(activity.type)}
-                        </h4>
-                        <time
-                          dateTime={activity.createdAt}
-                          className="shrink-0 text-[11px] tabular-nums text-muted-foreground"
-                        >
-                          {dateTimeFormatter.format(new Date(activity.createdAt))}
-                        </time>
-                      </div>
-                      <p className="mt-1 break-words text-xs leading-5 text-muted">
-                        {activity.description}
-                      </p>
-                      <p className="mt-2 text-[11px] text-muted-foreground">
-                        {activity.userName ? "By " + activity.userName : "System"}
-                      </p>
-                    </div>
-                  </li>
-                ))}
-              </ol>
-            </section>
-          ))}
-        </div>
-      )}
-    </section>
-  );
-}
-
-function DetailRow({
-  icon,
-  label,
-  children,
-}: {
-  icon: ReactNode;
-  label: string;
-  children: ReactNode;
-}) {
-  return (
-    <div className="flex items-start gap-3 px-5 py-4">
-      <span className="mt-0.5 shrink-0 text-muted-foreground">{icon}</span>
-      <div className="min-w-0 flex-1">
-        <dt className="text-[11px] text-muted-foreground">{label}</dt>
-        <dd className="mt-1 break-words text-sm font-medium text-foreground">
-          {children}
-        </dd>
-      </div>
-    </div>
-  );
-}
+const CURRENCY_FORMATTER = new Intl.NumberFormat("de-DE", {
+  style: "currency",
+  currency: "EUR",
+});
 
 async function LeadDetailsContent({
   params,
 }: {
   params: Promise<{ id: string }>;
 }) {
-  await connection();
-
   const { id } = await params;
   const lead = await getLeadDetails(id);
 
@@ -264,21 +74,21 @@ async function LeadDetailsContent({
     notFound();
   }
 
-  const propertyType =
-    propertyTypeLabels[lead.propertyType] ?? "Other property type";
-  const source = sourceLabels[lead.source] ?? "Other source";
-  const monthlyBill = lead.monthlyElectricityBill
-    ? currencyFormatter.format(Number(lead.monthlyElectricityBill))
-    : "Not provided";
+  const monthlyBill =
+    lead.monthlyElectricityBill === null
+      ? null
+      : Number(lead.monthlyElectricityBill);
+
+  const normalizedPhone = lead.phone.replace(/[^\d+]/g, "");
 
   return (
-    <div className="mx-auto max-w-6xl space-y-6">
+    <div className="mx-auto max-w-6xl space-y-7">
       <header className="space-y-5">
         <Link
           href="/leads"
-          className="inline-flex min-h-9 items-center gap-2 rounded-lg text-xs font-medium text-muted transition hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+          className="inline-flex min-h-9 items-center gap-2 rounded-md text-xs font-medium text-muted transition-colors hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
         >
-          <ArrowLeft size={15} />
+          <ArrowLeft size={15} aria-hidden="true" />
           Back to leads
         </Link>
 
@@ -290,134 +100,160 @@ async function LeadDetailsContent({
             <h1 className="mt-2 break-words text-2xl font-semibold tracking-tight text-foreground sm:text-[28px]">
               {lead.name}
             </h1>
-            <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
-              <span>{source}</span>
-              <span aria-hidden="true">·</span>
-              <span className="font-mono">
+            <p className="mt-2 text-sm text-muted">
+              Residential solar enquiry · Added {DATE_FORMATTER.format(new Date(lead.createdAt))}
+            </p>
+            <div className="mt-4 flex flex-wrap items-center gap-2">
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-surface px-2.5 py-1 text-[11px] font-medium text-muted">
+                <Hash size={12} aria-hidden="true" />
                 {lead.id.slice(0, 8).toUpperCase()}
               </span>
-              <span aria-hidden="true">·</span>
-              <span>Added {dateTimeFormatter.format(new Date(lead.createdAt))}</span>
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-surface px-2.5 py-1 text-[11px] font-medium text-muted">
+                <FileText size={12} aria-hidden="true" />
+                {SOURCE_LABELS[lead.source] ?? "Other"}
+              </span>
             </div>
           </div>
 
-          <div className="flex w-full max-w-sm items-start gap-3 rounded-xl border border-border bg-surface px-4 py-3 lg:w-auto">
-            <span className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary-soft text-primary">
-              <CheckCircle2 size={17} />
-            </span>
-            <div className="min-w-0 flex-1">
-              <p className="text-xs font-semibold text-foreground">Sales status</p>
-              <p className="mt-1 text-[11px] text-muted">
-                Update the current stage of this opportunity.
-              </p>
-              <LeadStatusControl
-                leadId={lead.id}
-                currentStatus={lead.status}
-              />
-            </div>
+          <div className="flex flex-wrap gap-2">
+            <a
+              href={"mailto:" + lead.email}
+              className="inline-flex min-h-10 items-center justify-center gap-2 rounded-lg border border-border bg-surface px-3.5 text-xs font-semibold text-foreground transition-colors hover:border-primary/40 hover:bg-primary-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+            >
+              <Mail size={15} aria-hidden="true" />
+              Email customer
+            </a>
+            <a
+              href={"tel:" + normalizedPhone}
+              className="inline-flex min-h-10 items-center justify-center gap-2 rounded-lg border border-border bg-surface px-3.5 text-xs font-semibold text-foreground transition-colors hover:border-primary/40 hover:bg-primary-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+            >
+              <Phone size={15} aria-hidden="true" />
+              Call customer
+            </a>
           </div>
         </div>
       </header>
 
-      <section className="grid gap-5 lg:grid-cols-[minmax(0,1.25fr)_minmax(280px,0.75fr)]">
+      <section
+        aria-label="Lead overview"
+        className="grid gap-5 xl:grid-cols-[minmax(0,1.5fr)_minmax(280px,0.85fr)]"
+      >
         <article className="overflow-hidden rounded-xl border border-border bg-surface">
           <div className="border-b border-border px-5 py-4">
-            <div className="flex items-center gap-2">
-              <UserRound size={16} className="text-muted" />
-              <h2 className="text-sm font-semibold text-foreground">
-                Customer information
-              </h2>
-            </div>
+            <h2 className="text-sm font-semibold text-foreground">
+              Customer information
+            </h2>
             <p className="mt-1 text-xs text-muted">
-              Contact details submitted with the quote request.
+              Contact details and property information submitted with this enquiry.
             </p>
           </div>
 
-          <dl className="divide-y divide-border">
-            <DetailRow icon={<Mail size={16} />} label="Email address">
-              <a
-                href={"mailto:" + lead.email}
-                className="transition hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-              >
-                {lead.email}
-              </a>
-            </DetailRow>
-            <DetailRow icon={<Phone size={16} />} label="Phone number">
-              <a
-                href={"tel:" + lead.phone}
-                className="transition hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-              >
-                {lead.phone}
-              </a>
-            </DetailRow>
-            <DetailRow icon={<MapPin size={16} />} label="Location">
-              {lead.city}, {lead.postcode}
-            </DetailRow>
-            <DetailRow icon={<Hash size={16} />} label="Lead ID">
-              <span className="font-mono text-xs">{lead.id}</span>
-            </DetailRow>
+          <dl className="grid gap-x-6 sm:grid-cols-2">
+            <DetailRow
+              icon={<Mail size={16} />}
+              label="Email address"
+              value={lead.email}
+            />
+            <DetailRow
+              icon={<Phone size={16} />}
+              label="Phone number"
+              value={lead.phone}
+            />
+            <DetailRow
+              icon={<MapPin size={16} />}
+              label="Location"
+              value={[lead.city, lead.postcode].filter(Boolean).join(", ")}
+            />
+            <DetailRow
+              icon={<House size={16} />}
+              label="Property type"
+              value={PROPERTY_TYPE_LABELS[lead.propertyType] ?? "Other"}
+            />
+            <DetailRow
+              icon={<CalendarDays size={16} />}
+              label="Submitted"
+              value={DATE_TIME_FORMATTER.format(new Date(lead.createdAt))}
+            />
+            <DetailRow
+              icon={<ClipboardList size={16} />}
+              label="Last updated"
+              value={DATE_TIME_FORMATTER.format(new Date(lead.updatedAt))}
+            />
           </dl>
         </article>
 
-        <article className="overflow-hidden rounded-xl border border-border bg-surface">
-          <div className="border-b border-border px-5 py-4">
-            <div className="flex items-center gap-2">
-              <Zap size={16} className="text-muted" />
-              <h2 className="text-sm font-semibold text-foreground">
-                Solar project details
-              </h2>
+        <div className="space-y-5">
+          <article className="rounded-xl border border-border bg-surface p-5">
+            <div className="flex items-center gap-3">
+              <span className="flex size-10 items-center justify-center rounded-xl bg-primary-soft text-primary">
+                <Sun size={19} aria-hidden="true" />
+              </span>
+              <div>
+                <h2 className="text-sm font-semibold text-foreground">
+                  Energy profile
+                </h2>
+                <p className="mt-0.5 text-xs text-muted">
+                  Customer-reported usage
+                </p>
+              </div>
             </div>
-            <p className="mt-1 text-xs text-muted">
-              Energy and property information from the enquiry.
+
+            <div className="mt-6">
+              <p className="text-[11px] font-medium text-muted">
+                Annual electricity consumption
+              </p>
+              <p className="mt-1 text-3xl font-semibold tracking-tight text-foreground tabular-nums">
+                {CONSUMPTION_FORMATTER.format(lead.annualConsumptionKwh)}
+                <span className="ml-1.5 text-sm font-medium text-muted">
+                  kWh
+                </span>
+              </p>
+            </div>
+
+            {monthlyBill !== null && Number.isFinite(monthlyBill) && (
+              <div className="mt-5 border-t border-border pt-4">
+                <p className="text-[11px] font-medium text-muted">
+                  Monthly electricity bill
+                </p>
+                <p className="mt-1 text-lg font-semibold text-foreground tabular-nums">
+                  {CURRENCY_FORMATTER.format(monthlyBill)}
+                  <span className="ml-1 text-xs font-normal text-muted">
+                    / month
+                  </span>
+                </p>
+              </div>
+            )}
+
+            <div className="mt-5 flex items-center gap-2 rounded-lg bg-background px-3 py-2.5 text-xs text-muted">
+              <Zap size={14} className="shrink-0 text-primary" aria-hidden="true" />
+              Values are based on information provided by the customer.
+            </div>
+          </article>
+
+          <article className="rounded-xl border border-border bg-surface p-5">
+            <p className="text-[11px] font-semibold tracking-[0.12em] text-primary">
+              SALES PIPELINE
             </p>
-          </div>
-
-          <dl className="divide-y divide-border">
-            <DetailRow icon={<FileText size={16} />} label="Property type">
-              {propertyType}
-            </DetailRow>
-            <DetailRow icon={<Zap size={16} />} label="Annual electricity use">
-              {numberFormatter.format(lead.annualConsumptionKwh)} kWh
-            </DetailRow>
-            <DetailRow icon={<CalendarDays size={16} />} label="Monthly electricity bill">
-              {monthlyBill}
-            </DetailRow>
-            <DetailRow icon={<Clock3 size={16} />} label="Last updated">
-              {dateTimeFormatter.format(new Date(lead.updatedAt))}
-            </DetailRow>
-          </dl>
-        </article>
+            <h2 className="mt-2 text-sm font-semibold text-foreground">
+              Lead status
+            </h2>
+            <p className="mt-1 text-xs leading-5 text-muted">
+              Update the current stage. Every successful change is recorded in the activity timeline.
+            </p>
+            <LeadStatusControl
+              leadId={lead.id}
+              currentStatus={lead.status}
+            />
+          </article>
+        </div>
       </section>
 
-      <section className="grid gap-5 xl:grid-cols-[minmax(0,1.15fr)_minmax(340px,0.85fr)]">
-        <ActivityTimeline activities={lead.activities} />
-        <FollowUpTasks
-          leadId={lead.id}
-          tasks={lead.followUpTasks}
-          now={new Date().toISOString()}
-        />
-      </section>
-    </div>
-  );
-}
+      <LeadActivityTimeline activities={lead.activities} />
 
-function LeadDetailsLoading() {
-  return (
-    <div className="space-y-6" aria-label="Loading lead details" aria-busy="true">
-      <div className="h-4 w-28 animate-pulse rounded bg-surface-muted" />
-      <div className="space-y-2">
-        <div className="h-3 w-24 animate-pulse rounded bg-surface-muted" />
-        <div className="h-8 w-64 max-w-full animate-pulse rounded bg-surface-muted" />
-        <div className="h-4 w-80 max-w-full animate-pulse rounded bg-surface-muted" />
-      </div>
-      <div className="grid gap-5 lg:grid-cols-2">
-        <div className="h-64 animate-pulse rounded-xl border border-border bg-surface" />
-        <div className="h-64 animate-pulse rounded-xl border border-border bg-surface" />
-      </div>
-      <div className="grid gap-5 xl:grid-cols-2">
-        <div className="h-80 animate-pulse rounded-xl border border-border bg-surface" />
-        <div className="h-80 animate-pulse rounded-xl border border-border bg-surface" />
-      </div>
+      <FollowUpTasks
+        leadId={lead.id}
+        tasks={lead.followUpTasks}
+      />
     </div>
   );
 }
@@ -433,5 +269,50 @@ export default function LeadDetailsPage({
         <LeadDetailsContent params={params} />
       </Suspense>
     </AppShell>
+  );
+}
+
+function LeadDetailsLoading() {
+  return (
+    <div
+      className="mx-auto max-w-6xl space-y-6"
+      aria-busy="true"
+      aria-label="Loading lead details"
+    >
+      <div className="h-4 w-28 animate-pulse rounded bg-surface-muted" />
+      <div className="space-y-2">
+        <div className="h-8 w-64 max-w-full animate-pulse rounded bg-surface-muted" />
+        <div className="h-4 w-80 max-w-full animate-pulse rounded bg-surface-muted" />
+      </div>
+      <div className="grid gap-5 xl:grid-cols-[1.5fr_0.85fr]">
+        <div className="h-72 animate-pulse rounded-xl border border-border bg-surface" />
+        <div className="h-72 animate-pulse rounded-xl border border-border bg-surface" />
+      </div>
+      <div className="h-64 animate-pulse rounded-xl border border-border bg-surface" />
+    </div>
+  );
+}
+
+function DetailRow({
+  icon,
+  label,
+  value,
+}: {
+  icon: ReactNode;
+  label: string;
+  value: string;
+}) {
+  return (
+    <div className="flex min-w-0 items-start gap-3 px-5 py-4">
+      <span className="mt-0.5 shrink-0 text-muted-foreground" aria-hidden="true">
+        {icon}
+      </span>
+      <div className="min-w-0">
+        <dt className="text-[11px] text-muted">{label}</dt>
+        <dd className="mt-1 break-words text-sm font-medium text-foreground">
+          {value || "Not provided"}
+        </dd>
+      </div>
+    </div>
   );
 }

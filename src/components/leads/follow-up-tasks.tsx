@@ -1,6 +1,13 @@
-"use client";
+import Link from "next/link";
+import { type ReactNode } from "react";
+import {
+  AlertCircle,
+  CalendarClock,
+  CheckCircle2,
+  ClipboardList,
+  Clock3,
+} from "lucide-react";
 
-import { CalendarClock, CheckCircle2, Clock3, ListTodo } from "lucide-react";
 import { FollowUpTaskControl } from "@/components/leads/follow-up-task-control";
 
 type TaskStatus = "PENDING" | "IN_PROGRESS" | "COMPLETED" | "CANCELLED";
@@ -8,171 +15,155 @@ type TaskStatus = "PENDING" | "IN_PROGRESS" | "COMPLETED" | "CANCELLED";
 type FollowUpTask = {
   id: string;
   title: string;
-  description: string | null;
+  description: string;
   dueAt: string;
   status: TaskStatus;
+  completedAt: string | null;
   assignedToName: string;
 };
 
-type ScheduleStatus =
-  | "Overdue"
-  | "Due today"
-  | "Upcoming"
-  | "Completed"
-  | "Cancelled";
-
-const berlinDateKey = new Intl.DateTimeFormat("en-CA", {
-  year: "numeric",
-  month: "2-digit",
-  day: "2-digit",
-  timeZone: "Europe/Berlin",
-});
-
-const dateTimeFormatter = new Intl.DateTimeFormat("en-GB", {
-  dateStyle: "medium",
-  timeStyle: "short",
-  timeZone: "Europe/Berlin",
-});
-
-const scheduleStatusStyles: Record<ScheduleStatus, string> = {
-  Overdue: "bg-danger-soft text-danger",
-  "Due today": "bg-warning-soft text-warning",
-  Upcoming: "bg-primary-soft text-primary",
-  Completed: "bg-success-soft text-success",
-  Cancelled: "bg-surface-muted text-muted",
-};
-
-function getScheduleStatus(
-  task: FollowUpTask,
-  now: Date,
-): ScheduleStatus {
-  if (task.status === "COMPLETED") return "Completed";
-  if (task.status === "CANCELLED") return "Cancelled";
-
-  const dueAt = new Date(task.dueAt);
-
-  if (dueAt.getTime() < now.getTime()) {
-    return "Overdue";
-  }
-
-  if (berlinDateKey.format(dueAt) === berlinDateKey.format(now)) {
-    return "Due today";
-  }
-
-  return "Upcoming";
-}
-
-function sortTasks(tasks: FollowUpTask[]): FollowUpTask[] {
-  return [...tasks].sort((left, right) => {
-    const leftIsClosed =
-      left.status === "COMPLETED" || left.status === "CANCELLED";
-    const rightIsClosed =
-      right.status === "COMPLETED" || right.status === "CANCELLED";
-
-    if (leftIsClosed !== rightIsClosed) {
-      return leftIsClosed ? 1 : -1;
-    }
-
-    return new Date(left.dueAt).getTime() - new Date(right.dueAt).getTime();
-  });
-}
-
-export function FollowUpTasks({
-  leadId,
-  tasks,
-  now,
-}: {
+type FollowUpTasksProps = {
   leadId: string;
   tasks: FollowUpTask[];
-  now: string;
-}) {
-  const currentTime = new Date(now);
-  const orderedTasks = sortTasks(tasks);
-  const openCount = tasks.filter(
-    (task) => task.status === "PENDING" || task.status === "IN_PROGRESS",
+};
+
+const DATE_TIME_FORMATTER = new Intl.DateTimeFormat("en-GB", {
+  day: "2-digit",
+  month: "short",
+  year: "numeric",
+  hour: "2-digit",
+  minute: "2-digit",
+  hourCycle: "h23",
+  timeZone: "Europe/Berlin",
+});
+
+const STATUS_LABELS: Record<TaskStatus, string> = {
+  PENDING: "Pending",
+  IN_PROGRESS: "In progress",
+  COMPLETED: "Completed",
+  CANCELLED: "Cancelled",
+};
+
+function isOpen(status: TaskStatus) {
+  return status === "PENDING" || status === "IN_PROGRESS";
+}
+
+export function FollowUpTasks({ leadId, tasks }: FollowUpTasksProps) {
+  const now = Date.now();
+  const openCount = tasks.filter((task) => isOpen(task.status)).length;
+  const overdueCount = tasks.filter(
+    (task) =>
+      isOpen(task.status) && new Date(task.dueAt).getTime() < now,
+  ).length;
+  const completedCount = tasks.filter(
+    (task) => task.status === "COMPLETED",
   ).length;
 
   return (
     <section
-      aria-labelledby="follow-ups-heading"
+      aria-labelledby="lead-follow-ups-heading"
       className="overflow-hidden rounded-xl border border-border bg-surface"
     >
-      <div className="flex items-center justify-between gap-3 border-b border-border px-5 py-4">
-        <div className="flex items-center gap-2">
-          <ListTodo size={16} className="text-muted" />
-          <div>
-            <h2 id="follow-ups-heading" className="text-sm font-semibold text-foreground">
-              Follow-up tasks
-            </h2>
-            <p className="mt-1 text-xs text-muted">
-              Tasks recorded for this customer.
-            </p>
-          </div>
+      <div className="flex flex-col gap-4 border-b border-border px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <h2
+            id="lead-follow-ups-heading"
+            className="text-sm font-semibold text-foreground"
+          >
+            Follow-up tasks
+          </h2>
+          <p className="mt-1 text-xs text-muted">
+            Scheduled work linked to this customer.
+          </p>
         </div>
-        <span className="shrink-0 rounded-full bg-background px-2.5 py-1 text-xs font-medium tabular-nums text-muted">
-          {openCount} open
-        </span>
+
+        <Link
+          href="/follow-ups"
+          className="inline-flex min-h-9 w-fit items-center gap-1.5 rounded-md px-2 text-xs font-medium text-primary transition-colors hover:bg-primary-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+        >
+          View task queue
+          <CalendarClock size={14} aria-hidden="true" />
+        </Link>
       </div>
 
-      {orderedTasks.length === 0 ? (
+      <div className="grid grid-cols-3 divide-x divide-border border-b border-border">
+        <SummaryItem
+          icon={<ClipboardList size={14} />}
+          label="Open"
+          value={openCount}
+        />
+        <SummaryItem
+          icon={<AlertCircle size={14} />}
+          label="Overdue"
+          value={overdueCount}
+        />
+        <SummaryItem
+          icon={<CheckCircle2 size={14} />}
+          label="Completed"
+          value={completedCount}
+        />
+      </div>
+
+      {tasks.length === 0 ? (
         <div className="px-5 py-12 text-center">
-          <span className="mx-auto flex size-10 items-center justify-center rounded-full bg-surface-muted text-muted">
-            <CalendarClock size={18} />
+          <span className="mx-auto flex size-10 items-center justify-center rounded-full bg-background text-muted">
+            <CalendarClock size={18} aria-hidden="true" />
           </span>
           <p className="mt-3 text-sm font-medium text-foreground">
             No follow-up tasks yet
           </p>
           <p className="mt-1 text-xs text-muted">
-            Tasks assigned to this customer will appear here.
+            Tasks created for this lead will appear here.
           </p>
         </div>
       ) : (
         <ul className="divide-y divide-border">
-          {orderedTasks.map((task) => {
-            const scheduleStatus = getScheduleStatus(task, currentTime);
+          {tasks.map((task) => {
+            const dueDate = new Date(task.dueAt);
+            const overdue = isOpen(task.status) && dueDate.getTime() < now;
 
             return (
-              <li key={task.id} className="space-y-3 px-5 py-4">
-                <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div className="min-w-0 flex-1">
+              <li
+                key={task.id}
+                className="flex flex-col gap-3 px-5 py-4 lg:flex-row lg:items-center lg:justify-between"
+              >
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-2">
                     <h3 className="break-words text-xs font-semibold text-foreground">
                       {task.title}
                     </h3>
-                    {task.description && (
-                      <p className="mt-1 break-words text-xs leading-5 text-muted">
-                        {task.description}
-                      </p>
+                    {overdue && (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-danger-soft px-2 py-0.5 text-[10px] font-semibold text-danger">
+                        <AlertCircle size={11} aria-hidden="true" />
+                        Overdue
+                      </span>
                     )}
                   </div>
-                  <span
-                    className={
-                      "inline-flex shrink-0 items-center rounded-full px-2.5 py-1 text-[10px] font-semibold " +
-                      scheduleStatusStyles[scheduleStatus]
-                    }
-                  >
-                    {scheduleStatus}
-                  </span>
+
+                  {task.description && (
+                    <p className="mt-1.5 max-w-2xl break-words text-xs leading-5 text-muted">
+                      {task.description}
+                    </p>
+                  )}
+
+                  <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted">
+                    <span className="inline-flex items-center gap-1.5">
+                      <Clock3 size={12} aria-hidden="true" />
+                      <time dateTime={task.dueAt}>
+                        Due {DATE_TIME_FORMATTER.format(dueDate)}
+                      </time>
+                    </span>
+                    <span>Assigned to {task.assignedToName}</span>
+                    <span>{STATUS_LABELS[task.status]}</span>
+                  </div>
                 </div>
 
-                <div className="flex flex-col gap-3 border-t border-border/70 pt-3 sm:flex-row sm:items-center sm:justify-between">
-                  <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted-foreground">
-                    <span className="inline-flex items-center gap-1.5">
-                      <Clock3 size={12} />
-                      {dateTimeFormatter.format(new Date(task.dueAt))}
-                    </span>
-                    <span className="inline-flex items-center gap-1.5">
-                      <CheckCircle2 size={12} />
-                      {task.assignedToName}
-                    </span>
-                  </div>
-
-                  <div className="sm:w-40">
-                    <FollowUpTaskControl
-                      leadId={leadId}
-                      taskId={task.id}
-                      currentStatus={task.status}
-                    />
-                  </div>
+                <div className="w-full shrink-0 lg:w-40">
+                  <FollowUpTaskControl
+                    leadId={leadId}
+                    taskId={task.id}
+                    currentStatus={task.status}
+                  />
                 </div>
               </li>
             );
@@ -180,5 +171,27 @@ export function FollowUpTasks({
         </ul>
       )}
     </section>
+  );
+}
+
+function SummaryItem({
+  icon,
+  label,
+  value,
+}: {
+  icon: ReactNode;
+  label: string;
+  value: number;
+}) {
+  return (
+    <div className="flex min-w-0 flex-col gap-1 px-3 py-3 sm:flex-row sm:items-center sm:justify-center sm:gap-2">
+      <span className="text-muted" aria-hidden="true">
+        {icon}
+      </span>
+      <span className="text-[11px] text-muted">{label}</span>
+      <span className="text-sm font-semibold tabular-nums text-foreground">
+        {value}
+      </span>
+    </div>
   );
 }
