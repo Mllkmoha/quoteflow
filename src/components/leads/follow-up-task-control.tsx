@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
 import { Check, ChevronDown, LoaderCircle } from "lucide-react";
 import { updateFollowUpTaskStatus } from "@/app/leads/[id]/actions";
 
@@ -22,6 +23,7 @@ export function FollowUpTaskControl({
   taskId: string;
   currentStatus: TaskStatus;
 }) {
+  const router = useRouter();
   const [status, setStatus] = useState<TaskStatus>(currentStatus);
   const [message, setMessage] = useState("");
   const [isPending, startTransition] = useTransition();
@@ -47,12 +49,13 @@ export function FollowUpTaskControl({
       setMessage(
         result.unchanged ? "Task is already up to date." : "Task updated.",
       );
+      router.refresh();
     });
   }
 
   return (
     <div className="flex min-w-0 flex-col items-start gap-2 sm:items-end">
-      <div className="relative w-full sm:w-36">
+      <div className="relative w-full">
         <select
           aria-label="Update follow-up task status"
           value={status}
@@ -78,13 +81,14 @@ export function FollowUpTaskControl({
 
       <p
         aria-live="polite"
-        className={`flex min-h-4 items-center gap-1 text-[11px] ${
-          message.startsWith("Task updated")
+        className={
+          "flex min-h-4 items-center gap-1 text-[11px] " +
+          (message.startsWith("Task updated")
             ? "text-success"
             : message
               ? "text-danger"
-              : "text-muted-foreground"
-        }`}
+              : "text-muted-foreground")
+        }
       >
         {message.startsWith("Task updated") && <Check size={12} />}
         {message}
