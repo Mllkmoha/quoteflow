@@ -23,6 +23,8 @@ services:
 
   n8n:
     image: n8nio/n8n:2.49.7
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     container_name: quoteflow-n8n
     restart: unless-stopped
     security_opt:
