@@ -185,11 +185,22 @@ export async function getLeadDetails(id: string) {
       created_at: true,
       updated_at: true,
       activities: {
-        orderBy: { created_at: "desc" },
+        orderBy: [{ created_at: "desc" }, { id: "desc" }],
         select: {
           id: true,
           type: true,
           description: true,
+          created_at: true,
+          user: {
+            select: { name: true },
+          },
+        },
+      },
+      leadNotes: {
+        orderBy: [{ created_at: "desc" }, { id: "desc" }],
+        select: {
+          id: true,
+          content: true,
           created_at: true,
           user: {
             select: { name: true },
@@ -227,13 +238,26 @@ export async function getLeadDetails(id: string) {
     source: lead.source,
     createdAt: lead.created_at.toISOString(),
     updatedAt: lead.updated_at.toISOString(),
-    activities: lead.activities.map((activity) => ({
-      id: activity.id,
-      type: activity.type,
-      description: activity.description,
-      createdAt: activity.created_at.toISOString(),
-      userName: activity.user?.name ?? null,
-    })),
+    activities: [
+      ...lead.activities.map((activity) => ({
+        id: activity.id,
+        type: activity.type,
+        description: activity.description,
+        createdAt: activity.created_at.toISOString(),
+        userName: activity.user?.name ?? null,
+      })),
+      ...lead.leadNotes.map((note) => ({
+        id: "note:" + note.id,
+        type: "LEAD_NOTE_ADDED",
+        description: note.content,
+        createdAt: note.created_at.toISOString(),
+        userName: note.user.name,
+      })),
+    ].sort(
+      (left, right) =>
+        right.createdAt.localeCompare(left.createdAt) ||
+        right.id.localeCompare(left.id),
+    ),
     followUpTasks: lead.followUpTasks.map((task) => ({
       id: task.id,
       title: task.title,
