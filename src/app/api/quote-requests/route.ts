@@ -1,6 +1,6 @@
 import "server-only";
 
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { isIP } from "node:net";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
@@ -180,6 +180,23 @@ async function persistQuoteRequest(
           request_fingerprint: fingerprint,
         },
         select: { id: true },
+      });
+
+      const eventId = randomUUID();
+      const occurredAt = new Date().toISOString();
+
+      await tx.outboxEvent.create({
+        data: {
+          id: eventId,
+          leadId: lead.id,
+          event_type: "QUOTE_REQUEST_RECEIVED",
+          payload: {
+            eventId,
+            leadId: lead.id,
+            eventType: "QUOTE_REQUEST_RECEIVED",
+            occurredAt,
+          },
+        },
       });
 
       await tx.activity.create({
