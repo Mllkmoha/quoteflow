@@ -42,13 +42,20 @@ export async function getDashboardData() {
   };
 
   const [
+    companySetting,
     leadStatusGroups,
     newLeadsCount,
     recentLeads,
     openFollowUpsCount,
     overdueFollowUpsCount,
     upcomingFollowUps,
+    emailDeliveryStatusGroups,
   ] = await Promise.all([
+    prisma.companySetting.findUnique({
+      where: { id: 1 },
+      select: { timezone: true },
+    }),
+
     prisma.lead.groupBy({
       by: ["status"],
       where: activeLeadFilter,
@@ -118,6 +125,13 @@ export async function getDashboardData() {
         },
       },
     }),
+
+    prisma.emailDelivery.groupBy({
+      by: ["status"],
+      _count: {
+        _all: true,
+      },
+    }),
   ]);
 
   const leadCounts = {
@@ -133,7 +147,21 @@ export async function getDashboardData() {
     leadCounts[group.status] = group._count._all;
   }
 
+  const emailDeliveryCounts = {
+    PENDING: 0,
+    SENT: 0,
+    DELIVERED: 0,
+    BOUNCED: 0,
+    FAILED: 0,
+    SUPPRESSED: 0,
+  };
+
+  for (const group of emailDeliveryStatusGroups) {
+    emailDeliveryCounts[group.status] = group._count._all;
+  }
+
   return {
+    timezone: companySetting?.timezone ?? "Europe/Berlin",
     metrics: {
       newLeads: newLeadsCount,
       qualifiedLeads: leadCounts.QUALIFIED,
@@ -141,6 +169,7 @@ export async function getDashboardData() {
       overdueFollowUps: overdueFollowUpsCount,
     },
     leadCounts,
+    emailDeliveryCounts,
     recentLeads: recentLeads.map((lead) => ({
       ...lead,
       created_at: lead.created_at.toISOString(),
