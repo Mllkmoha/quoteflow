@@ -48,3 +48,8 @@ next-env.d.ts
 
 # Local backup files
 *.bak
+
+# Playwright local test artifacts and authentication state
+/playwright/.auth/
+/test-results/
+/playwright-report/
